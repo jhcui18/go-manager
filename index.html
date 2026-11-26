@@ -1632,6 +1632,7 @@ function renderMerchPublic(go) {
   go.subItems.forEach(si => {
     const kind = si.kind || 'random';
     const totalClaimed = (si.claims||[]).reduce((a,c)=>a+c.qty,0);
+    const closed = isPobClosed(go, si);
     if (kind === 'member-set') {
       html += claimCollapsible(go.id, si, isBatch(si) ? renderBatchSubItemPublic(si, go.id) : renderSetSubItemPublic(si, go.id));
       return; // next sub-item — reuse the same set/batch board the album path uses
@@ -1646,6 +1647,7 @@ function renderMerchPublic(go) {
             <span class="badge badge-set">member ver</span>
           </div>
         </div>
+        ${(!closed && si.deadline) ? `<div style="font-size:12px;color:var(--text3);margin-bottom:8px;">Closes ${fmtDate(si.deadline)}</div>` : ''}
         <div style="font-size:12px;color:var(--text3);margin-bottom:12px;">${totalClaimed} claimed</div>
         <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">Pick the member(s) you want:</div>
         <div class="member-grid" id="picker-${si.id}">`;
@@ -1676,6 +1678,7 @@ function renderMerchPublic(go) {
             <span class="badge badge-fcfs">random ver</span>
           </div>
         </div>
+        ${(!closed && si.deadline) ? `<div style="font-size:12px;color:var(--text3);margin-bottom:8px;">Closes ${fmtDate(si.deadline)}</div>` : ''}
         <div style="font-size:12px;color:var(--text3);margin-bottom:12px;">${totalClaimed} claimed &nbsp;·&nbsp; Version assigned randomly</div>
         <div class="qty-row">
           <button class="qty-btn" onclick="adjustVersionedQty('${si.id}','${go.id}',-1)">−</button>
