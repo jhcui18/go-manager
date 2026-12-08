@@ -934,7 +934,8 @@ function assignVersions(qty, versions) {
 function toast(msg) {
   const t = document.getElementById('toast');
   t.textContent = msg; t.classList.add('show');
-  setTimeout(() => t.classList.remove('show'), 2800);
+  // Long messages stay longer: about 80 ms per character, never under 2.8 s.
+  setTimeout(() => t.classList.remove('show'), Math.max(2800, String(msg).length * 80));
 }
 
 // ── ORDERS PAGE ──────────────────────────────────────────────────────────────
@@ -2985,6 +2986,7 @@ async function submitGoPayment(goId, lookedUpUser) {
     // Server-side transaction-id checks (migration 012): name the problem.
     const err = res && res.error;
     toast(err === 'txid_other_user' ? 'This transaction ID matches another account’s confirmed payment — double-check the ID, or message me.'
+        : err === 'txid_used' ? 'Duplicate transaction ID: already used on one of your confirmed payments.'
         : err === 'txid_duplicate' ? 'You already submitted this transaction ID for this GO — it’s waiting for confirmation.'
         : err === 'txid_required' ? 'Please paste your transaction ID — payments can’t be confirmed without one.'
         : "Couldn't submit your payment — please try again.");
