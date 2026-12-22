@@ -3478,6 +3478,8 @@ function renderDetailContentInner() {
       const claims = si.claims || [];
       const hasVerCol = si.kind === 'versioned';
       const hasMemberCol = si.kind === 'member' || (si.kind !== 'versioned' && si.kind !== 'random' && si.kind !== 'single');
+      const nSec = claims.filter(c => c.claim_status === 'secured').length;
+      if (nSec) html += `<div style="display:flex;justify-content:flex-end;margin-bottom:8px;"><select translate="no" aria-label="Set fulfillment for all secured claims of this item" style="font-size:12px;" onchange="itemFulfillAll('${go.id}','${si.id}',this.value)"><option value="">Set all ${nSec} secured to…</option>${FULFILLMENT.map(f => `<option>${f}</option>`).join('')}</select></div>`;
       html += `<div class="card"><div class="table-wrap"><table>
         <thead><tr><th>#</th><th>Username</th><th>Qty</th>${hasMemberCol?'<th>Member/Ver</th>':''}${hasVerCol?'<th>Versions</th>':''}<th>Claim</th><th>Payment</th><th>Fulfillment</th><th></th></tr></thead>
         <tbody>`;
@@ -3677,10 +3679,10 @@ function groupFulfillStage(refs) {
   const idxs = refs.map(r => Math.max(0, FULFILLMENT.indexOf(r.fulfillment)));
   return idxs.length ? Math.min(...idxs) : -1;
 }
-async function groupFulfill(refs, dir, ctx) {   // ctx: {goId, si} for the Ready-time EMS prompt
+async function groupFulfill(refs, dir, ctx, to) {   // ctx: {goId, si} for the Ready-time EMS prompt; to: exact stage (skips dir)
   const cur = groupFulfillStage(refs);
   if (cur < 0) { toast('No secured claims in this group.'); return; }
-  const target = dir === 'prev' ? cur - 1 : cur + 1;
+  const target = to ? FULFILLMENT.indexOf(to) : dir === 'prev' ? cur - 1 : cur + 1;
   if (target < 0 || target >= FULFILLMENT.length) return;
   const nf = FULFILLMENT[target];
   if (nf === 'Ready' && ctx) ensureEmsFee(ctx.goId, ctx.si);
@@ -3692,6 +3694,15 @@ async function groupFulfill(refs, dir, ctx) {   // ctx: {goId, si} for the Ready
   saveLocal();
   renderDetailContent(); renderOrdersList();
   toast(failed ? "Some updates didn't save — refresh (↺) and retry." : 'Group set to ' + nf + '.');
+}
+// Whole sub-item (merch / album claims table): every SECURED claim goes to one stage.
+// shortcut: one request per claim (groupFulfill), slow past a few hundred claims; batch the update then.
+async function itemFulfillAll(goId, siId, to) {
+  const si = allGOs[goId].subItems.find(s => s.id === siId);
+  const refs = ((si && si.claims) || []).filter(c => c.claim_status === 'secured');
+  if (!to || !refs.length) return;
+  if (!confirm(`Set all ${refs.length} secured claims of "${si.name}" to ${to}? This overwrites the status each claim has now.`)) { renderDetailContent(); return; }
+  await groupFulfill(refs, null, { goId, si }, to);
 }
 async function setFulfillAll(goId, siId, setIdx, dir) {
   const si = allGOs[goId].subItems.find(s => s.id === siId);
