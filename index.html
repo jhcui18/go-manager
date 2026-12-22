@@ -3332,6 +3332,10 @@ function renderDetailContentInner() {
     html += `<div id="adm-body-${si.id}" style="display:${siOpen ? 'block' : 'none'};">`;
     if (si.imageUrl) html += `<div style="margin-bottom:10px;">${siImg(si,'thumb')}</div>`;
 
+    const secRefs = itemSecuredRefs(si);
+    if (secRefs.length) html += `<div style="display:flex;gap:6px;align-items:center;justify-content:flex-end;margin-bottom:8px;"><span style="font-size:11px;color:var(--text3);">All ${secRefs.length} secured</span>${groupFulfillControlsHtml(secRefs,
+      `itemFulfillAll('${go.id}','${si.id}','prev')`, `itemFulfillAll('${go.id}','${si.id}','next')`)}</div>`;
+
     if (isBatch(si)) {
       const bn = batchSize(si);
       const batches = goBatches(si);
@@ -3478,9 +3482,6 @@ function renderDetailContentInner() {
       const claims = si.claims || [];
       const hasVerCol = si.kind === 'versioned';
       const hasMemberCol = si.kind === 'member' || (si.kind !== 'versioned' && si.kind !== 'random' && si.kind !== 'single');
-      const secClaims = claims.filter(c => c.claim_status === 'secured');
-      if (secClaims.length) html += `<div style="display:flex;gap:6px;align-items:center;justify-content:flex-end;margin-bottom:8px;"><span style="font-size:11px;color:var(--text3);">All ${secClaims.length} secured</span>${groupFulfillControlsHtml(secClaims,
-        `itemFulfillAll('${go.id}','${si.id}','prev')`, `itemFulfillAll('${go.id}','${si.id}','next')`)}</div>`;
       html += `<div class="card"><div class="table-wrap"><table>
         <thead><tr><th>#</th><th>Username</th><th>Qty</th>${hasMemberCol?'<th>Member/Ver</th>':''}${hasVerCol?'<th>Versions</th>':''}<th>Claim</th><th>Payment</th><th>Fulfillment</th><th></th></tr></thead>
         <tbody>`;
@@ -3696,11 +3697,16 @@ async function groupFulfill(refs, dir, ctx, to) {   // ctx: {goId, si} for the R
   renderDetailContent(); renderOrdersList();
   toast(failed ? "Some updates didn't save — refresh (↺) and retry." : 'Group set to ' + nf + '.');
 }
-// Whole sub-item (merch / album claims table): every SECURED claim moves one stage, like a set.
+// Every SECURED claim of a sub-item: set slots for a set board, else its claims (table and batch items).
+function itemSecuredRefs(si) {
+  const all = !si ? [] : (!isBatch(si) && si.sets) ? si.sets.flatMap(set => Object.values(set.slots || {})) : (si.claims || []);
+  return all.filter(c => c && c.claim_status === 'secured');
+}
+// Whole sub-item (claims table, photocard set board or batch item): every SECURED claim moves one stage, like a set.
 // shortcut: one request per claim (groupFulfill), slow past a few hundred claims; batch the update then.
 async function itemFulfillAll(goId, siId, dir) {
   const si = allGOs[goId].subItems.find(s => s.id === siId);
-  const refs = ((si && si.claims) || []).filter(c => c.claim_status === 'secured');
+  const refs = itemSecuredRefs(si);
   const cur = groupFulfillStage(refs);
   const to = FULFILLMENT[dir === 'prev' ? cur - 1 : cur + 1];
   if (cur < 0 || !to) return;
