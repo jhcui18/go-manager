@@ -2194,10 +2194,16 @@ function doLookupRenderInner(u) {
         (setGroups[key] = setGroups[key] || { meta, go_id: c.go_id, go: c.go_name, item: (meta && meta.name) || c.sub_item_name, claims: [] }).claims.push(c);
       } else {
         const detail = c.member_or_version || c.assigned_vers || '';
-        rows.push({ go_id:c.go_id, go:c.go_name, item:(meta && meta.name) || c.sub_item_name, detail, qty: parseInt(c.qty)||1, price: effClaimPrice(c, meta && meta.price),
+        const row = { go_id:c.go_id, go:c.go_name, item:(meta && meta.name) || c.sub_item_name, detail, qty: parseInt(c.qty)||1, price: effClaimPrice(c, meta && meta.price),
           claim:(c.claim_status==='dropped')?'Not fulfilled':((c.claim_status && c.claim_status !== 'secured') ? 'Pending' : 'Secured'),
           payment:c.payment_status, fulfillment:c.fulfillment, due: effectivePayBy(c.go_id, c.sub_item_id),
-          claim_ids:[c.claim_id], archived: !!c.archived, si_id: c.sub_item_id, is_ot: c.assigned_vers === 'OT' });
+          claim_ids:[c.claim_id], archived: !!c.archived, si_id: c.sub_item_id, is_ot: c.assigned_vers === 'OT' };
+        // A batch card claimed several times is one claim per card: show them as one
+        // row with the count. Ready cards stay separate, shipping picks them one by one.
+        const twin = isBatch(meta) && !row.is_ot && row.fulfillment !== 'Ready' && rows.find(x => x.merged
+          && ['si_id','detail','claim','payment','fulfillment','price','archived'].every(k => x[k] === row[k]));
+        if (twin) { twin.qty += row.qty; twin.claim_ids.push(c.claim_id); }
+        else { row.merged = isBatch(meta); rows.push(row); }
       }
     });
     Object.values(setGroups).forEach(g => {
@@ -2480,8 +2486,12 @@ async function submitMyClaimEdit(key) {
   const run = async () => {
     showLoadingOverlay(true, 'Saving…');
     try {
-      if (memberChanged && !(await myEditCall(ids, u, 'member', null, member, run))) { showLoadingOverlay(false); return; }
-      if (qtyChanged && !(await myEditCall(ids, u, 'qty', qty, null, run))) { showLoadingOverlay(false); return; }
+      // A merged batch row is one claim per card (oldest first): lowering its qty
+      // removes the newest claims, and a member switch goes claim by claim.
+      const many = ids.length > 1, keep = many && qtyChanged ? ids.slice(0, qty) : ids;
+      if (many && qtyChanged && !(await myEditCall(ids.slice(qty), u, 'delete', null, null, run))) { showLoadingOverlay(false); return; }
+      if (memberChanged) for (const id of keep) if (!(await myEditCall(many ? [id] : ids, u, 'member', null, member, run))) { showLoadingOverlay(false); return; }
+      if (!many && qtyChanged && !(await myEditCall(ids, u, 'qty', qty, null, run))) { showLoadingOverlay(false); return; }
     } catch (e) { showLoadingOverlay(false); toast("Couldn't save — " + (e && e.message ? e.message : 'please retry.')); return; }
     showLoadingOverlay(false);
     closeModal();
