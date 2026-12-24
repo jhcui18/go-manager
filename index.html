@@ -266,7 +266,7 @@
     <div class="field"><label>Group order</label><select id="payment-go-select"></select></div>
     <div class="field-row">
       <div class="field"><label>Payment method</label>
-        <select><option>PayPal</option><option>Venmo</option><option>Zelle</option><option>Wise</option></select>
+        <select translate="no"><option value="PayPal">PayPal</option><option value="Venmo">Venmo</option><option value="Zelle">Zelle</option><option value="Wise">Wise</option></select>
       </div>
       <div class="field"><label>Amount paid</label><input type="number" placeholder="0.00" step="0.01"></div>
     </div>
@@ -2358,7 +2358,7 @@ function openMyClaimEdit(key) {
   const canMember = !r.is_set && members.length > 1 && members.includes(r.detail);
   const canQty = !r.is_set && (parseInt(r.qty) || 1) > 1;
   const memberField = canMember ? `<div class="field"><label>Member</label>
-      <select id="myedit-member">${members.map(m => `<option${m === r.detail ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select></div>` : '';
+      <select id="myedit-member" translate="no">${members.map(m => `<option value="${esc(m)}"${m === r.detail ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select></div>` : '';
   const qtyField = canQty ? `<div class="field"><label>Qty (can only go down)</label>
       <select id="myedit-qty">${Array.from({ length: r.qty }, (_, i) => i + 1).map(n => `<option${n === r.qty ? ' selected' : ''}>${n}</option>`).join('')}</select></div>` : '';
   const note = r.is_set
@@ -2687,7 +2687,7 @@ function renderMyOrderGoBlock(g, goRows, u, summary) {
         <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;">${handles}</div>
         <div class="field-row">
           <div class="field" style="margin-bottom:0;"><label>Method</label>
-            <select id="pay-method-${g.go_id}"><option value="" disabled selected>Select method…</option>${PAYMENT_METHODS.map(p=>`<option>${p.method}</option>`).join('')}</select>
+            <select id="pay-method-${g.go_id}" translate="no"><option value="" disabled selected>Select method…</option>${PAYMENT_METHODS.map(p=>`<option value="${p.method}">${p.method}</option>`).join('')}</select>
           </div>
           <div class="field" style="margin-bottom:0;"><label>Amount paid</label>
             <input type="number" id="pay-amount-${g.go_id}" step="0.01" value="${s.owed.toFixed(2)}">
@@ -3802,6 +3802,9 @@ function collectUnsecured(go) {
   (go.subItems || []).forEach(si => {
     if (si.sets) {
       si.sets.forEach((set, setIdx) => {
+        // A set flagged secured is ordered: a card that joined it later sits at 'pending'
+        // in the DB (submit_claim always inserts pending) but must not drop on close.
+        if (isSetFlagged(si.id, set.num)) return;
         Object.keys(set.slots).forEach(member => {
           const slot = set.slots[member];
           if (!slot || slot.claim_status === 'secured' || slot.claim_status === 'dropped') return;
@@ -4656,6 +4659,76 @@ function restoreHashPage() {
   if (goMatch) { if (allGOs[goMatch[1]]) openClaimPage(goMatch[1]); return; }
   if (h === 'shop' || h === 'lookup' || h === 'rules') { showPage(h); return; }
   if (h === 'admin') { if (isAdmin) showPage('admin'); else pendingAdminRestore = true; }
+}
+
+// ── GIVEAWAY POP-UP ───────────────────────────────────────────────────────────
+// Shown once per browser session until the joiner enters or picks "Don't show again".
+// The end time and the one-entry rule are enforced in submit_giveaway_entry (056).
+const GIVEAWAY = {
+  key: 'newyear-2027',
+  ends: Date.parse('2027-01-01T05:00:00Z'),   // midnight Eastern; winners drawn Jan 1
+  img: 'giveaway-prizes.jpg?v=2',                // optional file next to index.html
+  prizes: [
+    'Misc ITZY photocard',
+    'SKZOO Global Pop-up offline purchase benefit card, 1 OT8 set',
+    'RUN IT Seoul merch offline purchase benefit card, 1 OT8 set',
+    '6th Fanmeeting random keyring',
+    '6th Fanmeeting BbokAri micro',
+    'Bubble House gacha sticker + 3 random 6th Fanmeeting trading cards',
+    'Voice ver. plush Wolfchan',
+    'Ceremony ball cap plush PuppyM',
+    '3 member ver. albums: KARMA, DO IT and This&That (winner picks the member)',
+    'Tin case with pola, Changbin',
+  ],
+};
+function giveawaySeen() {
+  try { return localStorage.getItem('giveaway_' + GIVEAWAY.key) || sessionStorage.getItem('giveaway_' + GIVEAWAY.key); }
+  catch (e) { return null; }
+}
+function giveawayMark(forever) {
+  try { (forever ? localStorage : sessionStorage).setItem('giveaway_' + GIVEAWAY.key, '1'); } catch (e) {}
+}
+// #giveaway in the address opens it again (also for the admin, to preview).
+function maybeShowGiveaway() {
+  const forced = location.hash === '#giveaway';
+  if (Date.now() >= GIVEAWAY.ends) return;
+  if (!forced && (isAdmin || giveawaySeen())) return;
+  if (!forced && document.getElementById('modal-overlay').style.display === 'flex') return;
+  giveawayMark(false);
+  showModal(`
+    <div style="font-size:18px;font-weight:600;margin-bottom:6px;">🎁 New Year Giveaway!</div>
+    <div style="font-size:13px;color:var(--text2);margin-bottom:12px;">Thank you for joining my GOs this year! To enter: tell me what you love about this website and one thing you wish it did better! 10 winners are drawn on January 1.</div>
+    <img src="${esc(GIVEAWAY.img)}" alt="The giveaway prizes" onerror="this.remove()" style="width:100%;border-radius:var(--radius);margin-bottom:12px;">
+    <div style="font-size:12px;font-weight:500;color:var(--text2);margin-bottom:4px;">Prizes: tick every prize you want to be in the draw for. Each person can win one prize.</div>
+    <div style="font-size:13px;margin:0 0 16px;">${GIVEAWAY.prizes.map((p, i) => `<label style="display:flex;gap:8px;align-items:flex-start;padding:5px 0;cursor:pointer;"><input type="checkbox" class="gw-prize" value="${i}" style="margin-top:3px;flex:none;"><span>${esc(p)}</span></label>`).join('')}</div>
+    <div class="field"><label for="gw-user">Your username</label><input id="gw-user" maxlength="40" autocomplete="off" placeholder="the one you use for claims"></div>
+    <div class="field"><label for="gw-liked">Which feature of the website do you like the most?</label><textarea id="gw-liked" maxlength="1000"></textarea></div>
+    <div class="field"><label for="gw-improve">What is one thing you wish the website did better?</label><textarea id="gw-improve" maxlength="1000"></textarea></div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+      <button class="btn btn-primary" id="gw-submit" onclick="submitGiveaway()">Enter the giveaway</button>
+      <button class="btn" onclick="closeModal()">Skip for now</button>
+      <button class="btn btn-ghost btn-sm" style="margin-left:auto;" onclick="giveawayMark(true);closeModal()">Don't show again</button>
+    </div>`);
+}
+async function submitGiveaway() {
+  const u = document.getElementById('gw-user').value.trim();
+  const liked = document.getElementById('gw-liked').value.trim();
+  const improve = document.getElementById('gw-improve').value.trim();
+  if (!u) { toast('Enter your username.'); return; }
+  const prizes = [...document.querySelectorAll('.gw-prize:checked')].map(c => GIVEAWAY.prizes[+c.value]);
+  if (!prizes.length) { toast('Tick at least one prize.'); return; }
+  if (liked.length < 3 || improve.length < 3) { toast('Please answer both questions.'); return; }
+  const btn = document.getElementById('gw-submit');
+  btn.disabled = true;
+  try {
+    await db.submitGiveaway(u, liked, improve, prizes);
+    giveawayMark(true);
+    closeModal();
+    toast('You are entered. Good luck! 10 winners are drawn on January 1.');
+  } catch (e) {
+    btn.disabled = false;
+    toast(e.message || 'Could not save your entry. Try again.');
+  }
 }
 
 function calcShip(input, totalId) {
@@ -5842,7 +5915,7 @@ function storeOrderRow(o, showGO) {
   return `<div class="card-sm" style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">
     <div style="flex:1;min-width:0;">
       <div style="font-size:13px;font-weight:500;">${o.store || '(store?)'}${o.album_version ? ` <span style="font-weight:400;color:var(--text3);">· ${o.album_version}</span>` : ''}</div>
-      <div style="font-size:12px;color:var(--text3);">${showGO ? (o.go_name || '') + ' · ' : ''}${o.sub_item_name || ''} · ${parseInt(o.qty)||0}${cost ? ` · ¥${cost.toFixed(2)}` : ''}${o.notes ? ` · ${o.notes}` : ''}</div>
+      <div style="font-size:12px;color:var(--text3);">${showGO ? (o.go_name || '') + ' · ' : ''}${o.sub_item_name || ''} · ${o.received_qty == null ? (parseInt(o.qty)||0) : `ordered ${parseInt(o.qty)||0} · received ${o.received_qty}`}${cost ? ` · ¥${cost.toFixed(2)}` : ''}${o.notes ? ` · ${o.notes}` : ''}</div>
     </div>
     <span class="badge ${storeStatusBadge(o.status)}" style="cursor:pointer;font-size:10px;" onclick="advanceStoreStatus('${o.order_id}')" title="Click to advance status">${o.status || 'Ordered'}</span>
     <button class="btn btn-sm btn-ghost" onclick="openStoreOrderModal('${o.order_id}')">Edit</button>
@@ -5893,7 +5966,8 @@ function openStoreOrderModal(orderId, prefillGoId, prefillSiId) {
       <div class="field"><label>Album version</label><input type="text" id="sto-ver" placeholder="e.g. Photobook ver" value="${o ? (o.album_version||'') : ''}"></div>
     </div>
     <div class="field-row">
-      <div class="field"><label>Quantity</label><input type="number" id="sto-qty" min="0" value="${o ? (o.qty||1) : 1}"></div>
+      <div class="field"><label>Quantity ordered</label><input type="number" id="sto-qty" min="0" value="${o ? (o.qty||1) : 1}"></div>
+      <div class="field"><label>Received (blank = not counted)</label><input type="number" id="sto-recv" min="0" value="${o && o.received_qty != null ? o.received_qty : ''}"></div>
       <div class="field"><label>Set price (¥ CNY)</label><input type="number" id="sto-cost" step="0.01" value="${o ? (o.unit_cost||0) : 0}"></div>
     </div>
     <div class="field"><label>Status</label><select id="sto-status">${statusOpts}</select></div>
@@ -5923,6 +5997,7 @@ function saveStoreOrder(orderId) {
     store: document.getElementById('sto-store').value.trim(),
     album_version: document.getElementById('sto-ver').value.trim(),
     qty: parseInt(document.getElementById('sto-qty').value) || 0,
+    received_qty: document.getElementById('sto-recv').value === '' ? null : (parseInt(document.getElementById('sto-recv').value) || 0),
     unit_cost: parseFloat(document.getElementById('sto-cost').value) || 0,
     status: document.getElementById('sto-status').value,
     notes: document.getElementById('sto-notes').value.trim()
@@ -5952,7 +6027,7 @@ function advanceStoreStatus(orderId) {
   // saveStoreOrder replaces the whole row (no partial patch RPC exists for store_orders),
   // so re-send the full record — not just {order_id, status} — or the other columns get nulled.
   db.saveStoreOrder({ order_id: orderId, go_id: o.go_id, sub_item_id: o.sub_item_id,
-    store: o.store, album_version: o.album_version, qty: o.qty, unit_cost: o.unit_cost,
+    store: o.store, album_version: o.album_version, qty: o.qty, received_qty: o.received_qty, unit_cost: o.unit_cost,
     status: o.status, notes: o.notes }).catch(()=>{});
   renderStoreOrders();
   if (currentGO) renderDetailContent();
@@ -7094,6 +7169,7 @@ const db = {
       order_id: o.id, go_id: o.go_id, go_name: (o.gos && o.gos.name) || '',
       sub_item_id: o.sub_item_id, sub_item_name: (o.sub_items && o.sub_items.name) || '',
       store: o.store, album_version: o.album_version || '', qty: o.qty,
+      received_qty: o.received_qty == null ? null : o.received_qty,
       unit_cost: o.unit_cost, status: o.status, notes: o.notes || '',
       created_at: o.created_at, updated_at: o.updated_at
     })) };
@@ -7275,6 +7351,12 @@ const db = {
   async setMyPasscode(username, code) {
     const { data, error } = await sb.rpc('set_my_passcode',
       { p_username: String(username || '').trim().replace(/^@/, ''), p_code: String(code || '') });
+    if (error) throw error;
+    return data;
+  },
+  async submitGiveaway(username, liked, improve, prizes) {
+    const { data, error } = await sb.rpc('submit_giveaway_entry',
+      { p_username: String(username || '').trim().replace(/^@/, ''), p_liked: liked, p_improve: improve, p_prizes: prizes });
     if (error) throw error;
     return data;
   },
@@ -7491,7 +7573,8 @@ const db = {
   async saveStoreOrder(d) {
     const row = { go_id: d.go_id || null, sub_item_id: d.sub_item_id || null,
       store: d.store, album_version: d.album_version || null,
-      qty: parseInt(d.qty) || 1, unit_cost: d.unit_cost, status: d.status, notes: d.notes || null };
+      qty: parseInt(d.qty) || 1, received_qty: d.received_qty == null ? null : d.received_qty,
+      unit_cost: d.unit_cost, status: d.status, notes: d.notes || null };
     if (d.order_id) {
       const r = await sb.from('store_orders').update(row).eq('id', d.order_id);
       if (r.error) throw r.error;
@@ -8008,7 +8091,7 @@ applyAdminState();
 renderOrdersList();
 renderAdminGOList();
 renderPaymentGoSelect();
-syncFromBackend().then(restoreHashPage);
+syncFromBackend().then(restoreHashPage).then(maybeShowGiveaway);
 </script>
 </body>
 </html>
